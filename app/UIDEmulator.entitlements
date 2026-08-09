@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>application-identifier</key>
+    <string>com.example.uidemulator</string>
+    <key>platform-application</key>
+    <true/>
+    <key>com.apple.private.security.no-container</key>
+    <true/>
+    <key>com.apple.security.exception.mach-lookup.global-name</key>
+    <array>
+        <string>com.apple.nfcd.hwmanager</string>
+    </array>
+	<key>com.apple.nfcd.hwmanager</key>
+	<true/>
+	<key>com.apple.nfcd.trust</key>
+	<true/>
+	<key>com.apple.nfcd.authorization</key>
+	<true/>
+	<key>com.apple.nfcd.hce</key>
+	<true/>
+	<key>com.apple.nfcd.ce</key>
+	<true/>
+	<key>com.apple.nfcd.fd</key>
+	<true/>
+	<key>com.apple.nfcd.session.fieldOperations</key>
+	<true/>
+	<key>com.apple.nfcd.session.reader.internal</key>
+	<true/>
+	<key>com.apple.internal.nfc.allow.backgrounded.session</key>
+	<true/>
+	<key>com.apple.developer.nfc.readersession.formats</key>
+	<array>
+		<string>TAG</string>
+		<string>NDEF</string>
+	</array>
+</dict>
+</plist>

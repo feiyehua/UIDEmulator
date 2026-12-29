@@ -1,0 +1,14 @@
+#!/bin/sh
+# Ask compatible package managers to return without restarting SpringBoard.
+if [ -n "${CYDIA:-}" ]; then
+    read -r fd version <<EOF
+$CYDIA
+EOF
+    case "$fd" in
+        ''|*[!0-9]*) exit 0 ;;
+    esac
+    if [ "${version:-0}" -ge 1 ]; then
+        (printf 'finish:return\n' >&"$fd") || :
+    fi
+fi
+exit 0

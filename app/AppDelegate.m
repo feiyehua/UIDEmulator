@@ -1,5 +1,5 @@
 #import "AppDelegate.h"
-#import "ViewController.h"
+#import "UIDEmulator-Swift.h"
 
 @implementation AppDelegate
 
@@ -8,9 +8,7 @@
     (void)launchOptions;
 
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    ViewController *controller = [ViewController new];
-    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:controller];
-    self.window.rootViewController = navigation;
+    self.window.rootViewController = [WalletRoot makeController];
     [self.window makeKeyAndVisible];
     return YES;
 }

@@ -1,5 +1,8 @@
 #import "ViewController.h"
 #import "UIDNFCDClient.h"
+#import "UIDNearFieldSession.h"
+#import <spawn.h>
+#import <sys/wait.h>
 
 @interface ViewController () <UITextFieldDelegate>
 @property(nonatomic, strong) UITextField *uidField;
@@ -7,6 +10,7 @@
 @property(nonatomic, strong) UITextView *statusLabel;
 @property(nonatomic, strong) UIButton *startButton;
 @property(nonatomic, strong) UIButton *stopButton;
+@property(nonatomic, strong) UIButton *restartButton;
 @end
 
 @implementation ViewController
@@ -39,6 +43,7 @@
 
     UIButton *pingButton = [self buttonWithTitle:@"Test nfcd injection" color:UIColor.systemGrayColor action:@selector(pingTapped)];
     UIButton *diagnosticsButton = [self buttonWithTitle:@"Show diagnostics" color:UIColor.systemGrayColor action:@selector(diagnosticsTapped)];
+    self.restartButton = [self buttonWithTitle:@"Restart nfcd" color:UIColor.systemIndigoColor action:@selector(restartTapped)];
 
     self.statusLabel = [UITextView new];
     self.statusLabel.editable = NO;
@@ -52,15 +57,25 @@
     self.statusLabel.text = @"Not connected";
 
     UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-        description, self.lengthControl, self.uidField, self.startButton, self.stopButton, pingButton, diagnosticsButton, self.statusLabel
+        description, self.lengthControl, self.uidField, self.startButton, self.stopButton, pingButton, diagnosticsButton, self.restartButton, self.statusLabel
     ]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:stack];
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [self.view addSubview:scroll];
+    [scroll addSubview:stack];
 
-    UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
+    UILayoutGuide *guide = scroll.contentLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40],
+        [stack.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor constant:-20],
         [stack.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:20],
         [stack.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-20],
         [stack.topAnchor constraintEqualToAnchor:guide.topAnchor constant:24],
@@ -74,7 +89,7 @@
     button.backgroundColor = color;
     [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     button.layer.cornerRadius = 10;
-    button.contentEdgeInsets = UIEdgeInsetsMake(12, 16, 12, 16);
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -160,9 +175,41 @@
     }];
 }
 
+- (void)restartTapped {
+    [self.view endEditing:YES];
+    [self setBusy:YES text:@"Restarting nfcd…"];
+    [[UIDNearFieldSession sharedSession] end];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        const char *path = "/bin/launchctl";
+        if (access("/var/jb/bin/launchctl", X_OK) == 0) path = "/var/jb/bin/launchctl";
+        else if (access("/var/jb/usr/bin/launchctl", X_OK) == 0) path = "/var/jb/usr/bin/launchctl";
+        char *args[] = {"launchctl", "kickstart", "-k", "system/com.apple.nfcd", NULL};
+        char *env[] = {NULL};
+        pid_t pid;
+        int result = posix_spawn(&pid, path, NULL, NULL, args, env);
+        int status = 0;
+        if (!result) {
+            while (waitpid(pid, &status, 0) < 0) {
+                if (errno == EINTR) continue;
+                result = errno;
+                break;
+            }
+        }
+        BOOL success = !result && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        NSString *message = @"nfcd restarted.";
+        if (result) message = [NSString stringWithFormat:@"Could not run launchctl: %s", strerror(result)];
+        else if (!success) message = [NSString stringWithFormat:@"Restart failed (launchctl status %d). Check service permissions.", WIFEXITED(status) ? WEXITSTATUS(status) : -1];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self setBusy:NO text:message];
+            [self setStatus:message success:success];
+        });
+    });
+}
+
 - (void)setBusy:(BOOL)busy text:(NSString *)text {
     self.startButton.enabled = !busy;
     self.stopButton.enabled = !busy;
+    self.restartButton.enabled = !busy;
     self.statusLabel.text = text;
 }
 

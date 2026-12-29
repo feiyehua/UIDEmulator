@@ -1,9 +1,43 @@
 import SwiftUI
 
 @MainActor @objc(WalletRoot) final class WalletRoot: NSObject {
+    private static let shortcutPrefix = "com.example.uidemulator.emulate."
+    private static let requests = CardRequests()
+
     @objc static func makeController() -> UIViewController {
-        UIHostingController(rootView: Wallet())
+        updateShortcuts(Card.savedCards)
+        return UIHostingController(rootView: Wallet().environmentObject(requests))
     }
+
+    fileprivate static func updateShortcuts(_ cards: [Card]) {
+        UIApplication.shared.shortcutItems = cards.prefix(3).map { card in
+            UIApplicationShortcutItem(type: shortcutPrefix + card.id.uuidString, localizedTitle: card.name,
+                                      localizedSubtitle: "Start Emulation", icon: UIApplicationShortcutIcon(systemImageName: "creditcard"))
+        }
+    }
+
+    @objc static func openShortcut(_ item: UIApplicationShortcutItem) -> Bool {
+        guard item.type.hasPrefix(shortcutPrefix) else { return false }
+        return request(String(item.type.dropFirst(shortcutPrefix.count)))
+    }
+
+    @objc(openURL:) static func openURL(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "uidemulator", parts.host?.lowercased() == "emulate",
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.query == nil, parts.fragment == nil, parts.path.hasPrefix("/") else { return false }
+        return request(String(parts.path.dropFirst()))
+    }
+
+    private static func request(_ value: String) -> Bool {
+        guard let id = UUID(uuidString: value), Card.savedCards.contains(where: { $0.id == id }) else { return false }
+        requests.pending = id
+        return true
+    }
+}
+
+private final class CardRequests: ObservableObject {
+    @Published var pending: UUID?
 }
 
 private struct Card: Identifiable, Codable {
@@ -11,6 +45,14 @@ private struct Card: Identifiable, Codable {
     let name: String
     let uid: Data
     let ink: Ink
+
+    var link: URL { URL(string: "uidemulator://emulate/\(id.uuidString)")! }
+
+    static let storageKey = "wallet.cards"
+    static var savedCards: [Card] {
+        guard let data = UserDefaults.standard.data(forKey: storageKey) else { return [] }
+        return (try? JSONDecoder().decode([Card].self, from: data)) ?? []
+    }
 
     var number: String { Self.format(uid) }
     static func format(_ data: Data) -> String { data.map { String(format: "%02X", $0) }.joined(separator: " ") }
@@ -99,14 +141,15 @@ private struct CardFace: View {
 }
 
 private struct Wallet: View {
-    @AppStorage("wallet.cards") private var saved = Data()
+    @State private var cards = Card.savedCards
     @State private var adding = false
     @State private var debugging = false
 
-    private var cards: [Card] { (try? JSONDecoder().decode([Card].self, from: saved)) ?? [] }
-
     private func save(_ cards: [Card]) {
-        if let data = try? JSONEncoder().encode(cards) { saved = data }
+        guard let data = try? JSONEncoder().encode(cards) else { return }
+        UserDefaults.standard.set(data, forKey: Card.storageKey)
+        self.cards = cards
+        WalletRoot.updateShortcuts(cards)
     }
 
     var body: some View {
@@ -228,6 +271,7 @@ private struct AddCard: View {
 }
 
 private struct CardDeck: View {
+    @EnvironmentObject private var requests: CardRequests
     let cards: [Card]
     @Binding var adding: Bool
     @Binding var debugging: Bool
@@ -238,6 +282,22 @@ private struct CardDeck: View {
     @State private var active = false
     @State private var error: String?
     @State private var deleting = false
+    @State private var shortcutHelp = false
+
+    private func handleRequest() {
+        guard let id = requests.pending, !busy else { return }
+        guard let card = cards.first(where: { $0.id == id }) else { requests.pending = nil; return }
+        adding = false
+        debugging = false
+        deleting = false
+        shortcutHelp = false
+        if active && selected?.id != id {
+            stop {}
+            return
+        }
+        requests.pending = nil
+        if !active { start(card) }
+    }
 
     private var motion: Animation? {
         reduceMotion ? nil : .spring(response: 0.46, dampingFraction: 0.87)
@@ -251,10 +311,11 @@ private struct CardDeck: View {
             busy = false
             active = success
             if selected == nil {
-                if success { stop {} }
+                if success { stop {} } else { handleRequest() }
                 return
             }
             if !success { error = message }
+            handleRequest()
         }
     }
 
@@ -267,11 +328,16 @@ private struct CardDeck: View {
             if success {
                 active = false
                 action()
-            } else { error = message }
+                handleRequest()
+            } else {
+                requests.pending = nil
+                error = message
+            }
         }
     }
 
     private func spread() {
+        requests.pending = nil
         withAnimation(motion) { selected = nil }
         if !busy { stop {} }
     }
@@ -338,12 +404,30 @@ private struct CardDeck: View {
         .toolbar {
             if let card = selected {
                 ToolbarItem(placement: .navigationBarLeading) { Button("Done", action: spread) }
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button { UIPasteboard.general.string = card.link.absoluteString } label: {
+                            Label("Copy Card Link", systemImage: "doc.on.doc")
+                        }
+                        ShareLink(item: card.link.absoluteString) { Label("Share Card Link", systemImage: "square.and.arrow.up") }
+                        Button { shortcutHelp = true } label: {
+                            Label("Add to Home Screen…", systemImage: "plus.app")
+                        }
+                    } label: { Label("Share Card", systemImage: "square.and.arrow.up") }
+                    .alert("Add to Home Screen", isPresented: $shortcutHelp) {
+                        Button("Copy Link") { UIPasteboard.general.string = card.link.absoluteString }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Copy this link. In Shortcuts, create a shortcut with the Open URLs action and paste the link. Tap the shortcut name, then Add to Home Screen. The link works only on this device while the card is saved.")
+                    }
                     Button(role: .destructive) { deleting = true } label: { Label("Delete Card", systemImage: "trash") }
                         .disabled(busy)
                         .confirmationDialog("Delete this card?", isPresented: $deleting, titleVisibility: .visible) {
                             Button("Delete Card", role: .destructive) {
-                                stop { withAnimation(motion) { selected = nil; remove(card.id) } }
+                                stop {
+                                    if requests.pending == card.id { requests.pending = nil }
+                                    withAnimation(motion) { selected = nil; remove(card.id) }
+                                }
                             }
                         }
                 }
@@ -354,6 +438,8 @@ private struct CardDeck: View {
                 }
             }
         }
+        .onAppear { handleRequest() }
+        .onChange(of: requests.pending) { _ in handleRequest() }
         .alert("Couldn’t stop emulation", isPresented: Binding(
             get: { selected == nil && active && error != nil }, set: { if !$0 { error = nil } }
         )) {

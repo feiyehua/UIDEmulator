@@ -1,6 +1,6 @@
 Package: com.example.uidemulator
 Name: UID Emulator
-Version: 0.7.0
+Version: 0.8.0
 Architecture: iphoneos-arm
 Description: Restricted ISO 14443-A UID emulator for research devices.
 Maintainer: Local

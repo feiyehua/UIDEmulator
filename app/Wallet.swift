@@ -102,7 +102,6 @@ private struct Wallet: View {
     @AppStorage("wallet.cards") private var saved = Data()
     @State private var adding = false
     @State private var debugging = false
-    @State private var selected: Card?
 
     private var cards: [Card] { (try? JSONDecoder().decode([Card].self, from: saved)) ?? [] }
 
@@ -112,8 +111,9 @@ private struct Wallet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            Group {
                 if cards.isEmpty {
+                    ScrollView {
                     VStack(spacing: 14) {
                         ZStack {
                             ForEach(0..<3) { i in
@@ -134,27 +134,22 @@ private struct Wallet: View {
                         Button { adding = true } label: { Label("Add Card", systemImage: "plus") }
                             .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).padding(.top, 12)
                     }.padding(.horizontal, 32).padding(.top, 90)
+                    }
                 } else {
-                    VStack(spacing: 0) {
-                        ForEach(cards) { card in
-                            Button { selected = card } label: { CardFace(card) }
-                                .buttonStyle(.plain)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityHint("Opens the card and starts emulation")
-                                .frame(height: card.id == cards.last?.id ? nil : 78, alignment: .top)
-                                .contentShape(Rectangle())
-                        }
-                    }.frame(maxWidth: 480).padding(20)
-                    Text("Tap a card to start emulation").font(.footnote).foregroundStyle(.secondary)
+                    CardDeck(cards: cards, adding: $adding, debugging: $debugging) { id in
+                        save(cards.filter { $0.id != id })
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Wallet")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Button { debugging = true } label: { Label("Debug", systemImage: "wrench.and.screwdriver") }
-                    Button { adding = true } label: { Label("Add Card", systemImage: "plus.circle.fill") }
+                if cards.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button { debugging = true } label: { Label("Debug", systemImage: "wrench.and.screwdriver") }
+                    }
                 }
             }
             .sheet(isPresented: $adding) {
@@ -165,9 +160,6 @@ private struct Wallet: View {
                     DebugPage().navigationTitle("Debug").navigationBarTitleDisplayMode(.inline)
                         .toolbar { Button("Done") { debugging = false } }
                 }
-            }
-            .fullScreenCover(item: $selected) { card in
-                CardSession(card: card) { save(cards.filter { $0.id != card.id }) }
             }
         }
     }
@@ -235,21 +227,33 @@ private struct AddCard: View {
     }
 }
 
-private struct CardSession: View {
-    let card: Card
-    let remove: () -> Void
-    @Environment(\.dismiss) private var dismiss
+private struct CardDeck: View {
+    let cards: [Card]
+    @Binding var adding: Bool
+    @Binding var debugging: Bool
+    let remove: (UUID) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selected: Card?
     @State private var busy = false
     @State private var active = false
     @State private var error: String?
     @State private var deleting = false
 
-    private func start() {
+    private var motion: Animation? {
+        reduceMotion ? nil : .spring(response: 0.46, dampingFraction: 0.87)
+    }
+
+    private func start(_ card: Card) {
+        withAnimation(motion) { selected = card }
         busy = true
         error = nil
         UIDNFCDClient.shared().start(uid: card.uid) { success, message in
             busy = false
             active = success
+            if selected == nil {
+                if success { stop {} }
+                return
+            }
             if !success { error = message }
         }
     }
@@ -267,46 +271,114 @@ private struct CardSession: View {
         }
     }
 
+    private func spread() {
+        withAnimation(motion) { selected = nil }
+        if !busy { stop {} }
+    }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    CardFace(card).padding(.bottom, 20)
-                    if busy {
-                        ProgressView(active ? "Stopping…" : "Starting…")
-                    } else {
-                        if let error {
-                            Label(active ? "Couldn’t stop emulation" : "Couldn’t start emulation", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
-                            Text(error).font(.footnote).textSelection(.enabled).foregroundStyle(.secondary)
-                            if active {
-                                Button("Close Anyway — Emulation May Still Be Active") { dismiss() }
-                                    .font(.footnote)
+        GeometryReader { viewport in
+            let width = min(480, viewport.size.width - 36)
+            let height = width / 1.586
+            let available = viewport.size.height
+            let step = min(112, max(76, (available - height - 76) / CGFloat(max(1, cards.count - 1))))
+            let end = 16 + CGFloat(cards.count - 1) * step + height
+            let selectedIndex = cards.firstIndex { $0.id == selected?.id } ?? -1
+            ScrollView(showsIndicators: false) {
+                // Keep the scroll extent constant so returning to a long deck preserves its position.
+                GeometryReader { content in
+                    let top = -content.frame(in: .named("deck")).minY
+                    ZStack(alignment: .top) {
+                        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                            let focused = selected?.id == card.id
+                            let depth = min(4, cards.count - index - 1 - (selectedIndex > index ? 1 : 0))
+                            let resting = 16 + CGFloat(index) * step
+                            let tucked = available - 62 - CGFloat(depth) * 8
+                            Button {
+                                if selected != nil { spread() } else if !busy { start(card) }
+                            } label: {
+                                CardFace(card).frame(width: width, height: height)
                             }
-                        } else if active {
-                            Image(systemName: "wave.3.right.circle.fill").font(.system(size: 58)).foregroundColor(.green)
-                            Text("Emulating").font(.title2.bold())
-                            Text("Hold the top of your iPhone near the reader.").foregroundStyle(.secondary)
-                        } else { Text("Emulation stopped").foregroundStyle(.secondary) }
-                        Button(active ? "Stop Emulation" : "Start Emulation") {
-                            if active { stop {} } else { start() }
-                        }.buttonStyle(.borderedProminent).tint(active ? .red : .blue).controlSize(.large).buttonBorderShape(.capsule)
-                    }
-                }.frame(maxWidth: 480).padding(20)
+                            .buttonStyle(.plain)
+                            .scaleEffect(selected == nil || focused ? 1 : 1 - CGFloat(depth) * 0.035, anchor: .top)
+                            .offset(y: selected == nil ? resting : top + (focused ? 16 : tucked))
+                            .zIndex(focused ? Double(cards.count) : Double(index))
+                            .accessibilityHidden(selected != nil && !focused)
+                            .accessibilityHint(focused ? "Show all cards" : "Start emulation")
+                        }
+                        if selected == nil {
+                            Text(busy ? "Finishing session…" : "Tap a card to start emulation")
+                                .font(.footnote).foregroundStyle(.secondary).offset(y: end + 18)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .top)
+                }.frame(height: max(available, end + 64))
             }
-            .navigationTitle("Card Details").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Done") { stop { dismiss() } }.disabled(busy)
+            .coordinateSpace(name: "deck")
+            .scrollDisabled(selected != nil)
+            .overlay(alignment: .top) {
+                if let card = selected {
+                    VStack(spacing: 0) {
+                        ScrollView {
+                            status(card).padding(.vertical, 16).padding(.horizontal, 20)
+                                .frame(maxWidth: .infinity, minHeight: max(0, available - height - 132))
+                        }
+                        Button(action: spread) {
+                            Label("All Cards", systemImage: "chevron.up")
+                                .font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 10)
+                                .background(.regularMaterial, in: Capsule())
+                                .frame(maxWidth: .infinity, minHeight: cards.count > 1 ? 94 : 64)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    .padding(.top, height + 20)
+                    .transition(.opacity)
                 }
+            }
+        }
+        .toolbar {
+            if let card = selected {
+                ToolbarItem(placement: .navigationBarLeading) { Button("Done", action: spread) }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(role: .destructive) { deleting = true } label: { Label("Delete Card", systemImage: "trash") }
                         .disabled(busy)
                         .confirmationDialog("Delete this card?", isPresented: $deleting, titleVisibility: .visible) {
-                            Button("Delete Card", role: .destructive) { stop { remove(); dismiss() } }
-                            Button("Cancel", role: .cancel) {}
+                            Button("Delete Card", role: .destructive) {
+                                stop { withAnimation(motion) { selected = nil; remove(card.id) } }
+                            }
                         }
                 }
+            } else {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button { debugging = true } label: { Label("Debug", systemImage: "wrench.and.screwdriver") }.disabled(busy)
+                    Button { adding = true } label: { Label("Add Card", systemImage: "plus.circle.fill") }
+                }
             }
-        }.onAppear(perform: start)
+        }
+        .alert("Couldn’t stop emulation", isPresented: Binding(
+            get: { selected == nil && active && error != nil }, set: { if !$0 { error = nil } }
+        )) {
+            Button("Retry") { stop {} }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(error ?? "") }
+    }
+
+    @ViewBuilder private func status(_ card: Card) -> some View {
+        VStack(spacing: 14) {
+            if busy {
+                ProgressView(active ? "Stopping…" : "Starting…")
+            } else {
+                if let error {
+                    Label(active ? "Couldn’t stop emulation" : "Couldn’t start emulation", systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                    Text(error).font(.footnote).textSelection(.enabled).foregroundStyle(.secondary)
+                } else if active {
+                    Image(systemName: "wave.3.right.circle.fill").font(.system(size: 48)).foregroundColor(.green)
+                    Text("Emulating").font(.title2.bold())
+                    Text("Hold the top of your iPhone near the reader.").foregroundStyle(.secondary)
+                } else { Text("Emulation stopped").foregroundStyle(.secondary) }
+                Button(active ? "Stop Emulation" : "Start Emulation") {
+                    if active { stop {} } else { start(card) }
+                }.buttonStyle(.borderedProminent).tint(active ? .red : .blue).buttonBorderShape(.capsule)
+            }
+        }.multilineTextAlignment(.center)
     }
 }

@@ -1,7 +1,8 @@
 import SwiftUI
+import AVFAudio
 
 @MainActor @objc(WalletRoot) final class WalletRoot: NSObject {
-    private static let shortcutPrefix = "com.example.uidemulator.emulate."
+    private static let shortcutPrefix = "com.feiyehua.uidemulator.emulate."
     private static let requests = CardRequests()
 
     @objc static func makeController() -> UIViewController {
@@ -270,7 +271,99 @@ private struct AddCard: View {
     }
 }
 
+@MainActor private final class CardFeedback: ObservableObject {
+    private let impact = UIImpactFeedbackGenerator(style: .light)
+    private let ping: AVAudioPlayer?
+
+    init() {
+        // A short bell that respects silent mode and mixes with other audio.
+        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        let rate = 44100
+        let frames = rate / 4
+        var wave = Data()
+        func append<T: FixedWidthInteger>(_ value: T) {
+            withUnsafeBytes(of: value.littleEndian) { wave.append(contentsOf: $0) }
+        }
+        wave.append(contentsOf: "RIFF".utf8)
+        append(UInt32(36 + frames * 2))
+        wave.append(contentsOf: "WAVEfmt ".utf8)
+        append(UInt32(16))
+        append(UInt16(1)) // PCM
+        append(UInt16(1)) // Mono
+        append(UInt32(rate))
+        append(UInt32(rate * 2))
+        append(UInt16(2))
+        append(UInt16(16))
+        wave.append(contentsOf: "data".utf8)
+        append(UInt32(frames * 2))
+        for i in 0..<frames {
+            let t = Double(i) / Double(rate)
+            let phase = 2 * Double.pi * 1175 * t
+            let envelope = min(1, t * 250) * exp(-23 * t)
+            let tone = sin(phase) + 0.24 * sin(phase * 2.04) * exp(-18 * t)
+            append(Int16(9000 * envelope * tone))
+        }
+        ping = try? AVAudioPlayer(data: wave)
+    }
+
+    func switching() {
+        impact.impactOccurred(intensity: 0.45)
+        impact.prepare()
+    }
+
+    func started() {
+        impact.impactOccurred(intensity: 0.65)
+        ping?.currentTime = 0
+        ping?.play()
+    }
+}
+
+private struct DeckButtonStyle: ButtonStyle {
+    let canSwitch: Bool
+    @Binding var handledHold: Bool
+    let onHold: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? -0.16 : 0)
+            .animation(.easeOut(duration: 0.09), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { pressed in
+                if pressed { handledHold = false }
+            }
+            .task(id: configuration.isPressed && canSwitch) {
+                guard configuration.isPressed, canSwitch else { return }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !Task.isCancelled else { return }
+                // Consume the release even if this card has already moved to the top.
+                handledHold = true
+                onHold()
+            }
+    }
+}
+
+private struct DeckButton: View {
+    let card: Card
+    let canSwitch: Bool
+    let tap: () -> Void
+    let onHold: () -> Void
+    @State private var handledHold = false
+
+    var body: some View {
+        Button {
+            defer { handledHold = false }
+            if !handledHold { tap() }
+        } label: {
+            CardFace(card).contentShape(Rectangle())
+        }
+        .buttonStyle(DeckButtonStyle(canSwitch: canSwitch, handledHold: $handledHold, onHold: onHold))
+        .accessibilityActions {
+            if canSwitch { Button("Switch to this card", action: onHold) }
+        }
+    }
+}
+
 private struct CardDeck: View {
+    @StateObject private var feedback = CardFeedback()
     @EnvironmentObject private var requests: CardRequests
     let cards: [Card]
     @Binding var adding: Bool
@@ -314,7 +407,13 @@ private struct CardDeck: View {
                 if success { stop {} } else { handleRequest() }
                 return
             }
-            if !success { error = message }
+            if success {
+                Task { @MainActor in
+                    guard active, !busy, selected?.id == card.id,
+                          requests.pending == nil || requests.pending == card.id else { return }
+                    feedback.started()
+                }
+            } else { error = message }
             handleRequest()
         }
     }
@@ -342,6 +441,23 @@ private struct CardDeck: View {
         if !busy { stop {} }
     }
 
+    private func switchTo(_ card: Card) {
+        guard active, !busy, let selected, selected.id != card.id else { return }
+        feedback.switching()
+        requests.pending = card.id
+    }
+
+    @ViewBuilder private func deckCard(_ card: Card, width: CGFloat) -> some View {
+        let tucked = selected != nil && selected?.id != card.id
+        DeckButton(card: card, canSwitch: tucked && active && !busy) {
+            if selected != nil { spread() } else if !busy { start(card) }
+        } onHold: {
+            switchTo(card)
+        }
+        .frame(width: width, height: width / 1.586)
+        .accessibilityHint(selected != nil ? "Show all cards" : "Start emulation")
+    }
+
     var body: some View {
         GeometryReader { viewport in
             let width = min(480, viewport.size.width - 36)
@@ -350,6 +466,9 @@ private struct CardDeck: View {
             let step = min(112, max(76, (available - height - 76) / CGFloat(max(1, cards.count - 1))))
             let end = 16 + CGFloat(cards.count - 1) * step + height
             let selectedIndex = cards.firstIndex { $0.id == selected?.id } ?? -1
+            let layers = min(3, max(0, cards.count - 2))
+            let reveal = min(54, max(8, (available - height - 290) / CGFloat(max(1, layers))))
+            let stackHeight: CGFloat = cards.count > 1 ? 62 + CGFloat(layers) * reveal : 0
             ScrollView(showsIndicators: false) {
                 // Keep the scroll extent constant so returning to a long deck preserves its position.
                 GeometryReader { content in
@@ -357,20 +476,13 @@ private struct CardDeck: View {
                     ZStack(alignment: .top) {
                         ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                             let focused = selected?.id == card.id
-                            let depth = min(4, cards.count - index - 1 - (selectedIndex > index ? 1 : 0))
+                            let depth = min(layers, cards.count - index - 1 - (selectedIndex > index ? 1 : 0))
                             let resting = 16 + CGFloat(index) * step
-                            let tucked = available - 62 - CGFloat(depth) * 8
-                            Button {
-                                if selected != nil { spread() } else if !busy { start(card) }
-                            } label: {
-                                CardFace(card).frame(width: width, height: height)
-                            }
-                            .buttonStyle(.plain)
+                            let tucked = available - 62 - CGFloat(depth) * reveal
+                            deckCard(card, width: width)
                             .scaleEffect(selected == nil || focused ? 1 : 1 - CGFloat(depth) * 0.035, anchor: .top)
                             .offset(y: selected == nil ? resting : top + (focused ? 16 : tucked))
                             .zIndex(focused ? Double(cards.count) : Double(index))
-                            .accessibilityHidden(selected != nil && !focused)
-                            .accessibilityHint(focused ? "Show all cards" : "Start emulation")
                         }
                         if selected == nil {
                             Text(busy ? "Finishing session…" : "Tap a card to start emulation")
@@ -383,27 +495,18 @@ private struct CardDeck: View {
             .scrollDisabled(selected != nil)
             .overlay(alignment: .top) {
                 if let card = selected {
-                    VStack(spacing: 0) {
-                        ScrollView {
-                            status(card).padding(.vertical, 16).padding(.horizontal, 20)
-                                .frame(maxWidth: .infinity, minHeight: max(0, available - height - 132))
-                        }
-                        Button(action: spread) {
-                            Label("All Cards", systemImage: "chevron.up")
-                                .font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 10)
-                                .background(.regularMaterial, in: Capsule())
-                                .frame(maxWidth: .infinity, minHeight: cards.count > 1 ? 94 : 64)
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                    ScrollView {
+                        status(card).padding(.vertical, 16).padding(.horizontal, 20)
+                            .frame(maxWidth: .infinity, minHeight: max(0, available - height - 20 - stackHeight))
                     }
                     .padding(.top, height + 20)
+                    .padding(.bottom, stackHeight)
                     .transition(.opacity)
                 }
             }
         }
         .toolbar {
             if let card = selected {
-                ToolbarItem(placement: .navigationBarLeading) { Button("Done", action: spread) }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Menu {
                         Button { UIPasteboard.general.string = card.link.absoluteString } label: {

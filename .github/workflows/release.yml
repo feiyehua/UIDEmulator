@@ -1,0 +1,49 @@
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+-[0-9]+']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      THEOS: ${{ github.workspace }}/.build/theos
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install Theos and the iOS 16.5 SDK
+        run: |
+          set -euo pipefail
+          brew install ldid dpkg
+          git init "$THEOS"
+          git -C "$THEOS" fetch --depth=1 https://github.com/theos/theos.git 487d9bd0113173ade74693b625d871e42df6df1c
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          git -C "$THEOS" submodule update --init --recursive --depth=1
+          mkdir -p "$THEOS/sdks"
+          curl -fsSL https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz \
+            | tar -xJ -C "$THEOS/sdks"
+
+      - name: Build signed rootless package
+        run: make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless PACKAGE_VERSION="${GITHUB_REF_NAME#v}"
+
+      - name: Generate and verify SHA256SUMS
+        working-directory: packages
+        run: |
+          shasum -a 256 *.deb > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" packages/*.deb packages/SHA256SUMS \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

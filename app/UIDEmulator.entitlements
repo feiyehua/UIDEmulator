@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>application-identifier</key>
-    <string>com.example.uidemulator</string>
+    <string>com.feiyehua.uidemulator</string>
     <key>platform-application</key>
     <true/>
     <key>com.apple.private.security.no-container</key>

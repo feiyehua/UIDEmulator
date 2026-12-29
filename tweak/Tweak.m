@@ -520,7 +520,7 @@ __attribute__((constructor)) static void UIDEmulatorInitialize(void) {
         gDiagnosticLines = [NSMutableArray array];
         RecordDiagnostic(@"UIDEmulatorNFCD build 0.6.0");
         gRXBuffer = [NSMutableData data];
-        gCommandQueue = dispatch_queue_create("com.example.uidemulator.nfcd", DISPATCH_QUEUE_SERIAL);
+        gCommandQueue = dispatch_queue_create("com.feiyehua.uidemulator.nfcd", DISPATCH_QUEUE_SERIAL);
         gResponseSemaphore = dispatch_semaphore_create(0);
 
         if (!OpenStockholmControl()) {

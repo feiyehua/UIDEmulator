@@ -29,7 +29,7 @@ static const char *kMessageKey = "Message";
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _queue = dispatch_queue_create("com.example.uidemulator.client", DISPATCH_QUEUE_SERIAL);
+        _queue = dispatch_queue_create("com.feiyehua.uidemulator.client", DISPATCH_QUEUE_SERIAL);
         _connection = xpc_connection_create_mach_service(kServiceName, _queue, 0);
         if (_connection) {
             xpc_connection_set_event_handler(_connection, ^(xpc_object_t event) {

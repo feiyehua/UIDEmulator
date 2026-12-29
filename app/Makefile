@@ -13,7 +13,7 @@ include $(THEOS)/makefiles/common.mk
 APPLICATION_NAME = UIDEmulator
 
 UIDEmulator_FILES = main.m AppDelegate.m ViewController.m UIDNFCDClient.m UIDNearFieldSession.m Wallet.swift
-UIDEmulator_FRAMEWORKS = UIKit Foundation SwiftUI
+UIDEmulator_FRAMEWORKS = UIKit Foundation SwiftUI AVFAudio
 UIDEmulator_LDFLAGS = $(THEOS)/sdks/iPhoneOS16.5.sdk/System/Library/PrivateFrameworks/NearField.framework/NearField.tbd
 UIDEmulator_RESOURCE_FILES = Info.plist
 UIDEmulator_CFLAGS = -fobjc-arc

@@ -1,4 +1,17 @@
 #!/bin/sh
+# Refresh this bundle on upgrades too: the existing app may predate its PlugIns.
+if [ "${1:-}" = configure ]; then
+    for prefix in /var/jb ''; do
+        app="$prefix/Applications/UIDEmulator.app"
+        [ -d "$app/PlugIns/CardWidgets.appex" ] || continue
+        PATH="/var/jb/usr/bin:/usr/bin:$PATH"
+        if ! uicache -p "$app"; then
+            echo "UID Emulator: widget registration failed. Run uicache -p $app to retry." >&2
+        fi
+        break
+    done
+fi
+
 # Ask compatible package managers to return without restarting SpringBoard.
 if [ -n "${CYDIA:-}" ]; then
     read -r fd version <<EOF

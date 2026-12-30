@@ -11,6 +11,11 @@ import AVFAudio
     }
 
     fileprivate static func updateShortcuts(_ cards: [Card]) {
+        for slot in WidgetSlot.all {
+            if let id = slot.cardID, !cards.contains(where: { $0.id == id }) {
+                slot.assign(nil, name: nil)
+            }
+        }
         UIApplication.shared.shortcutItems = cards.prefix(3).map { card in
             UIApplicationShortcutItem(type: shortcutPrefix + card.id.uuidString, localizedTitle: card.name,
                                       localizedSubtitle: "Start Emulation", icon: UIApplicationShortcutIcon(systemImageName: "creditcard"))
@@ -23,6 +28,10 @@ import AVFAudio
     }
 
     @objc(openURL:) static func openURL(_ url: URL) -> Bool {
+        if url.absoluteString == "uidemulator://widgets" {
+            requests.showWidgets = true
+            return true
+        }
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.scheme?.lowercased() == "uidemulator", parts.host?.lowercased() == "emulate",
               parts.user == nil, parts.password == nil, parts.port == nil,
@@ -32,12 +41,14 @@ import AVFAudio
 
     private static func request(_ value: String) -> Bool {
         guard let id = UUID(uuidString: value), Card.savedCards.contains(where: { $0.id == id }) else { return false }
+        requests.showWidgets = false
         requests.pending = id
         return true
     }
 }
 
 private final class CardRequests: ObservableObject {
+    @Published var showWidgets = false
     @Published var pending: UUID?
 }
 
@@ -142,6 +153,7 @@ private struct CardFace: View {
 }
 
 private struct Wallet: View {
+    @EnvironmentObject private var requests: CardRequests
     @State private var cards = Card.savedCards
     @State private var adding = false
     @State private var debugging = false
@@ -190,11 +202,17 @@ private struct Wallet: View {
             .navigationTitle("Wallet")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { requests.showWidgets = true } label: { Label("Lock Screen Widgets", systemImage: "lock.rectangle.stack") }
+                }
                 if cards.isEmpty {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button { debugging = true } label: { Label("Debug", systemImage: "wrench.and.screwdriver") }
                     }
                 }
+            }
+            .sheet(isPresented: $requests.showWidgets) {
+                WidgetSettings(cards: cards)
             }
             .sheet(isPresented: $adding) {
                 AddCard(cards: cards) { save([$0] + cards) }
@@ -205,6 +223,39 @@ private struct Wallet: View {
                         .toolbar { Button("Done") { debugging = false } }
                 }
             }
+        }
+    }
+}
+
+private struct WidgetSettings: View {
+    let cards: [Card]
+    @Environment(\.dismiss) private var dismiss
+    @State private var selections = WidgetSlot.all.map(\.cardID)
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(WidgetSlot.all) { slot in
+                        Picker(slot.title, selection: Binding<UUID?>(
+                            get: { selections[slot.id - 1] },
+                            set: { id in
+                                selections[slot.id - 1] = id
+                                slot.assign(id, name: cards.first { $0.id == id }?.name)
+                            }
+                        )) {
+                            Text("Unassigned").tag(nil as UUID?)
+                            ForEach(cards) { card in
+                                Text(card.name).tag(Optional(card.id))
+                            }
+                        }
+                    }
+                } footer: {
+                    Text(cards.isEmpty ? "Add a card to your wallet first." : "Touch and hold the Lock Screen, tap Customize, then add the matching UID Emulator widget. Tap it to open the app and start emulation.")
+                }
+            }
+            .navigationTitle("Lock Screen Widgets").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
         }
     }
 }

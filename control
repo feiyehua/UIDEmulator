@@ -2,10 +2,10 @@ Package: com.feiyehua.uidemulator
 Conflicts: com.example.uidemulator
 Replaces: com.example.uidemulator
 Name: UID Emulator
-Version: 0.9.1
+Version: 0.10.0
 Architecture: iphoneos-arm
 Description: Restricted ISO 14443-A UID emulator for research devices.
 Maintainer: Local
 Author: Local
 Section: Development
-Depends: mobilesubstrate, firmware (>= 16.0)
+Depends: mobilesubstrate, firmware (>= 16.0), uikittools

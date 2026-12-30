@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>application-identifier</key>
+    <string>com.feiyehua.uidemulator.CardWidgets</string>
+    <key>com.apple.security.application-groups</key>
+    <array><string>group.com.feiyehua.uidemulator</string></array>
+</dict>
+</plist>

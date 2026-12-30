@@ -12,11 +12,11 @@ include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = UIDEmulator
 
-UIDEmulator_FILES = main.m AppDelegate.m ViewController.m UIDNFCDClient.m UIDNearFieldSession.m Wallet.swift
-UIDEmulator_FRAMEWORKS = UIKit Foundation SwiftUI AVFAudio
+UIDEmulator_FILES = main.m AppDelegate.m ViewController.m UIDNFCDClient.m UIDNearFieldSession.m Wallet.swift WidgetSlot.swift
+UIDEmulator_FRAMEWORKS = UIKit Foundation SwiftUI AVFAudio WidgetKit
 UIDEmulator_LDFLAGS = $(THEOS)/sdks/iPhoneOS16.5.sdk/System/Library/PrivateFrameworks/NearField.framework/NearField.tbd
 UIDEmulator_RESOURCE_FILES = Info.plist $(wildcard Icons/*.png)
 UIDEmulator_CFLAGS = -fobjc-arc
-UIDEmulator_CODESIGN_FLAGS = -SUIDEmulator.entitlements
+UIDEmulator_CODESIGN_FLAGS = -Icom.feiyehua.uidemulator -SUIDEmulator.entitlements
 
 include $(THEOS_MAKE_PATH)/application.mk

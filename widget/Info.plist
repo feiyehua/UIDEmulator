@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key><string>UID Emulator</string>
+    <key>CFBundleName</key><string>CardWidgets</string>
+    <key>CFBundleIdentifier</key><string>com.feiyehua.uidemulator.CardWidgets</string>
+    <key>CFBundleExecutable</key><string>CardWidgets</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+    <key>UIDeviceFamily</key><array><integer>1</integer></array>
+    <key>CFBundlePackageType</key><string>XPC!</string>
+    <key>CFBundleShortVersionString</key><string>0.10.0</string>
+    <key>CFBundleVersion</key><string>11</string>
+    <key>MinimumOSVersion</key><string>16.0</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+    </dict>
+</dict>
+</plist>

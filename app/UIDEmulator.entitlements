@@ -4,6 +4,8 @@
 <dict>
     <key>application-identifier</key>
     <string>com.feiyehua.uidemulator</string>
+    <key>com.apple.security.application-groups</key>
+    <array><string>group.com.feiyehua.uidemulator</string></array>
     <key>platform-application</key>
     <true/>
     <key>com.apple.private.security.no-container</key>
